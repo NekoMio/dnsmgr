@@ -28,6 +28,14 @@ class Dmtask extends Command
         $res = Db::name('config')->cache('configs', 0)->column('value', 'key');
         Config::set($res, 'sys');
 
+        if (\app\lib\DbHelper::isSqlite()) {
+            $output->writeln('[Info] SQLite数据库模式下不支持容灾切换功能，进程不执行任务');
+            // 保持进程空闲而非退出，避免被 supervisor 等进程守护反复重启
+            while (true) {
+                sleep(3600);
+            }
+        }
+
         config_set('run_error', '');
         if (!extension_loaded('swoole')) {
             $output->writeln('[Error] 未安装Swoole扩展');
@@ -45,8 +53,12 @@ class Dmtask extends Command
 
     private function runtask()
     {
-        \Co::set(['hook_flags' => SWOOLE_HOOK_ALL]);
-        \Co\run(function () {
+        $hookFlags = SWOOLE_HOOK_ALL;
+        if (!function_exists('proc_open') && defined('SWOOLE_HOOK_PROC')) {
+            $hookFlags &= ~SWOOLE_HOOK_PROC;
+        }
+        \Swoole\Coroutine::set(['hook_flags' => $hookFlags]);
+        \Swoole\Coroutine\run(function () {
             $date = date("Ymd");
             $count = config_get('run_count', null, true) ?? 0;
             while (true) {
